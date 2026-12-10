@@ -340,3 +340,17 @@ the `STALE topic` log line and the page notice. **Trade-offs:**
   snapshots, `dbt build` passed (PASS=163, ERROR=0), and `tiresias check` passed. 21
   of 22 `mart_build_metadata` rows were flagged `from_snapshot`; `neighborhoods` was
   the one live row.
+
+## 2026-12-10 — Willamette discharge from the USGS Water Data OGC API (drafted by Claude, awaiting Evan's confirmation)
+
+Legacy NWIS dv (`waterservices.usgs.gov/nwis/dv`) stopped answering on 2026-11-28,
+found by gregan (its D14). Groening's build kept going on the last-good Willamette
+snapshot, so the page would have gone quietly stale. `fetch_willamette` now reads
+the OGC API's `daily` collection (site 14211720, `00060`, daily mean `00003`) and
+follows `next` links with gregan's repeated-link and page-cap guards. The provisional
+flag now comes from `approval_status` (anything but `Approved` is provisional); a
+response without that field raises rather than marking every day approved.
+`raw.willamette` keeps its columns. **Rejected:** leaving it on the snapshot (silent
+staleness on a page that says "1972 – present"). Not verified against the live API
+from the cloud session (usgs.gov unreachable there); the Docker build is the first
+live check, and a failure there falls back to the snapshot as before.

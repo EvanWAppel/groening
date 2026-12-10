@@ -7,7 +7,7 @@ from this module; swapping the whole app to another metro is a single-file edit.
 Interview outcomes (2026-08-11):
   - Metro breadth : full tri-county — Multnomah (051) + Washington (067)
                     + Clackamas (005).
-  - Water body    : Willamette River (USGS NWIS).
+  - Water body    : Willamette River (USGS Water Data).
   - Drop list     : drop Marriage & Fire if no easy machine-readable feed.
   - Deploy        : standalone Railway.
 
@@ -125,18 +125,21 @@ WEATHER_URL = (
 )
 
 # --------------------------------------------------------------------------- #
-# Signature water body — Willamette River (USGS NWIS) — VERIFIED 2026-08-11    #
+# Signature water body — Willamette River (USGS) — VERIFIED 2026-08-11         #
 # --------------------------------------------------------------------------- #
 # Site 14211720 = "Willamette River at Portland, OR" (downtown, tidal). Use
 # DISCHARGE (00060, cfs) — gage height (00065) has NO daily series here. Daily
-# record 1972-10-01 -> present. Classic waterservices.usgs.gov is still live.
+# record 1972-10-01 -> present. Legacy waterservices.usgs.gov NWIS dv stopped
+# answering on 2026-11-28 (found in gregan); this reads the USGS Water Data OGC
+# API's daily means (statistic 00003), what NWIS dv served.
 USGS_WILLAMETTE_SITE = "14211720"
 USGS_DISCHARGE_PARAM = "00060"
-USGS_DV_URL = (
-    "https://waterservices.usgs.gov/nwis/dv/?format=json"
-    f"&sites={USGS_WILLAMETTE_SITE}"
-    "&startDT=1972-10-01&endDT={end}"
-    f"&parameterCd={USGS_DISCHARGE_PARAM}&siteStatus=all"
+USGS_DAILY_URL = (
+    "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?f=json"
+    f"&monitoring_location_id=USGS-{USGS_WILLAMETTE_SITE}"
+    f"&parameter_code={USGS_DISCHARGE_PARAM}&statistic_id=00003"
+    "&time=1972-10-01/{end}"
+    "&properties=time,value,approval_status&skipGeometry=true&limit=50000"
 )
 
 # --------------------------------------------------------------------------- #
@@ -432,8 +435,8 @@ SOURCES = {
     },
     "willamette": {
         "title": "Willamette River", "page": "willamette",
-        "publisher": "U.S. Geological Survey — NWIS (site 14211720)",
-        "url": "https://waterservices.usgs.gov/nwis/dv/", "coverage": "1972 – present",
+        "publisher": "U.S. Geological Survey — Water Data (site 14211720)",
+        "url": "https://api.waterdata.usgs.gov/ogcapi/v0/", "coverage": "1972 – present",
         "grain": "One row per day; mean discharge (cfs) with a provisional flag.",
         "license": "U.S. public domain",
     },

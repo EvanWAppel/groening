@@ -22,7 +22,7 @@ from build_warehouse import (
     _months_ago,
     _paginate,
     _parse_gtfs,
-    _parse_usgs_dv,
+    _parse_usgs_daily,
     _raw_row_counts,
     _search_body,
     _split_window,
@@ -84,17 +84,54 @@ class TestWebMercToWgs84:
         assert math.isclose(lat, 45.53689, abs_tol=1e-4)
 
 
-class TestParseUsgsDv:
-    def test_extracts_points_and_drops_sentinel(self, usgs_dv_payload):
-        df = _parse_usgs_dv(usgs_dv_payload)
-        # The -999999 gap row is dropped, leaving 2 real points.
+class TestParseUsgsDaily:
+    def test_extracts_points_and_drops_sentinel_and_nulls(self, usgs_daily_features):
+        df = _parse_usgs_daily(usgs_daily_features)
+        # The -999999 gap row and the null row are dropped, leaving 2 real points.
         assert list(df["date"]) == ["1972-10-01", "2026-07-01"]
         assert list(df["discharge_cfs"]) == [16400.0, 7790.0]
         assert list(df["provisional"]) == [False, True]
 
-    def test_raises_when_no_timeseries(self):
-        with pytest.raises(ValueError, match="no timeSeries"):
-            _parse_usgs_dv({"value": {"timeSeries": []}})
+    def test_raises_when_no_features(self):
+        with pytest.raises(ValueError, match="no daily values"):
+            _parse_usgs_daily([])
+
+    def test_raises_without_approval_status(self):
+        # The provisional flag depends on it; don't silently mark every day approved.
+        with pytest.raises(KeyError, match="approval_status"):
+            _parse_usgs_daily([{"properties": {"time": "2026-07-01", "value": "1"}}])
+
+
+class TestFetchWillamette:
+    """Legacy NWIS dv stopped answering 2026-11-28; the gauge reads the OGC API."""
+
+    def test_url_targets_the_ogc_daily_mean(self):
+        url = cfg.USGS_DAILY_URL.format(end="2026-12-10")
+        assert url.startswith(
+            "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?f=json"
+        )
+        assert "monitoring_location_id=USGS-14211720" in url
+        assert "parameter_code=00060" in url
+        assert "statistic_id=00003" in url
+        assert "time=1972-10-01/2026-12-10" in url
+        assert "approval_status" in url
+
+    def test_follows_next_links(self, monkeypatch, usgs_daily_features):
+        pages = {
+            "first": {"features": usgs_daily_features[:1], "links": [{"rel": "next", "href": "second"}]},
+            "second": {"features": usgs_daily_features[1:], "links": []},
+        }
+        monkeypatch.setattr(cfg, "USGS_DAILY_URL", "first")
+        monkeypatch.setattr(build_warehouse, "_get_json", lambda url, *a, **k: pages[url])
+        df = build_warehouse.fetch_willamette()
+        assert list(df["date"]) == ["1972-10-01", "2026-07-01"]
+
+    def test_raises_on_repeated_next_link(self, monkeypatch, usgs_daily_features):
+        page = {"features": usgs_daily_features, "links": [{"rel": "next", "href": "first"}]}
+        monkeypatch.setattr(cfg, "USGS_DAILY_URL", "first")
+        monkeypatch.setattr(build_warehouse, "_get_json", lambda url, *a, **k: page)
+        with pytest.raises(RuntimeError, match="repeated next link"):
+            build_warehouse.fetch_willamette()
 
 
 # --------------------------------------------------------------------------- #

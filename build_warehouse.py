@@ -365,29 +365,35 @@ def _webmerc_to_wgs84(x: float, y: float) -> tuple[float, float]:
     return (lon, lat)
 
 
-def _parse_usgs_dv(payload: dict) -> pd.DataFrame:
-    """USGS NWIS daily-values JSON -> DataFrame(date, discharge_cfs, provisional).
+# One daily page holds 50,000 days (~137 years), so a real fetch is one page; the
+# cap turns a misbehaving cursor into a loud failure instead of a hung build.
+USGS_MAX_PAGES = 50
 
-    Drops the -999999 no-data sentinel; a day is provisional if its qualifiers
-    include ``P``. Raises if the response carries no time series (bad site/param).
+
+def _parse_usgs_daily(features: list[dict]) -> pd.DataFrame:
+    """USGS Water Data ``daily`` features -> DataFrame(date, discharge_cfs, provisional).
+
+    Drops nulls and the -999999 no-data sentinel; a day is provisional unless its
+    ``approval_status`` is ``Approved``. Raises if nothing real is left.
     """
-    series = payload.get("value", {}).get("timeSeries", [])
-    if not series:
-        raise ValueError("USGS dv: response contained no timeSeries")
     rows: list[dict] = []
-    for point in series[0]["values"][0]["value"]:
-        value = float(point["value"])
+    for feat in features:
+        props = feat["properties"]
+        status = props["approval_status"]
+        if props["value"] is None:
+            continue
+        value = float(props["value"])
         if value == -999999:
             continue
         rows.append(
             {
-                "date": point["dateTime"][:10],
+                "date": str(props["time"])[:10],
                 "discharge_cfs": value,
-                "provisional": "P" in point.get("qualifiers", []),
+                "provisional": status != "Approved",
             }
         )
     if not rows:
-        raise ValueError("USGS dv: every value was the no-data sentinel")
+        raise ValueError("USGS daily: response contained no daily values")
     return pd.DataFrame(rows)
 
 
@@ -751,12 +757,27 @@ def fetch_weather() -> pd.DataFrame:
 
 
 def fetch_willamette() -> pd.DataFrame:
-    """USGS NWIS daily discharge for the downtown Willamette gauge (cfs)."""
+    """USGS daily mean discharge for the downtown Willamette gauge (cfs).
+
+    Reads the USGS Water Data OGC API (legacy NWIS dv stopped answering on
+    2026-11-28) and follows ``next`` links, raising on a repeated link or more
+    than ``USGS_MAX_PAGES`` pages rather than looping forever.
+    """
     end = datetime.datetime.now(tz=datetime.UTC).date().isoformat()
-    url = cfg.USGS_DV_URL.format(end=end)
+    url: str | None = cfg.USGS_DAILY_URL.format(end=end)
     log.info("Fetching willamette discharge from %s ...", url)
-    payload = _get_json(url)
-    df = _parse_usgs_dv(payload)
+    features: list[dict] = []
+    seen: set[str] = set()
+    while url:
+        if url in seen:
+            raise RuntimeError(f"USGS daily API sent a repeated next link: {url}")
+        if len(seen) >= USGS_MAX_PAGES:
+            raise RuntimeError(f"USGS daily API paged more than {USGS_MAX_PAGES} pages")
+        seen.add(url)
+        page = _get_json(url)
+        features.extend(page["features"])
+        url = next((ln["href"] for ln in page.get("links", []) if ln.get("rel") == "next"), None)
+    df = _parse_usgs_daily(features)
     log.info("  willamette: %d daily discharge points", len(df))
     return df
 
@@ -1233,7 +1254,7 @@ def main() -> None:
         log.info("Fetching weather (NOAA GHCN-Daily, PDX) ...")
         load_raw(con, "weather", fetch_or_snapshot("weather", fetch_weather, fallbacks))
 
-        log.info("Fetching willamette discharge (USGS NWIS) ...")
+        log.info("Fetching willamette discharge (USGS Water Data) ...")
         load_raw(con, "willamette", fetch_or_snapshot("willamette", fetch_willamette, fallbacks))
 
         log.info("Fetching short_term_rentals (PortlandMaps report) ...")
