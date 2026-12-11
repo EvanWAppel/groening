@@ -23,7 +23,7 @@ sources:
           missing values are empty (NaN).
       - name: willamette
         description: >
-          USGS NWIS daily mean discharge (cfs) for the Willamette River at
+          USGS Water Data daily mean discharge (cfs) for the Willamette River at
           Portland (site 14211720), 1972-present, with a provisional flag.
       - name: short_term_rentals
         description: >
