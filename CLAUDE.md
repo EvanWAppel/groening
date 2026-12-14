@@ -100,3 +100,21 @@ without explicit human approval · the agent never sees raw data · **no autonom
 `AGENTS.md`/`CLAUDE.md` · `DECISIONS.md` · `BLOCKED.md`.
 
 <!-- /factotum:recl-standing-rules -->
+
+<!-- factotum:geo-siblings -->
+**Geo siblings — this app has three.** elvis (Las Vegas), groening (Portland), robbins
+(Seattle) and gregan (Glendora) share one core: `build_warehouse.py` → DuckDB → dbt →
+Streamlit, the Tiresias Ask page, the Railway Docker bake. They differ in city and in design.
+
+- **A general fix is four fixes.** When a change here isn't about this city or this design
+  (a dead API, a test guard, a build gate, a shared helper), say so in the PR and note the
+  siblings it applies to. If it's a new kind of requirement, add a `GEO-NN` check for it to
+  `_system/standards/geo-core.toml`.
+- **Check parity before calling a shared feature done:** `uv run --project ~/Documents/_system
+  sys geo-parity` prints which apps meet each `GEO-NN` check, read from each repo's default branch.
+- **Never sync the design layer.** `assets/` CSS and SVG, `.streamlit/config.toml`, colours,
+  fonts and page copy stay this app's own. Port behaviour, not looks.
+- **City values stay in `city_config.py`.** A ported fix takes the sibling's code, not its
+  endpoints, ids or bounding boxes.
+
+<!-- /factotum:geo-siblings -->
